@@ -1,6 +1,11 @@
 {
-  "title": "ورد",
-  "price": "1000 دج",
-  "image": "/images/uploads/bch.png",
-  "products": []
+  "products": [
+    {
+      "name": "ورد",
+      "sub": "باقة مميزة",
+      "price": 1000,
+      "emoji": "🌹",
+      "img": "images/uploads/bch.png"
+    }
+  ]
 }
