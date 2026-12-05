@@ -283,7 +283,6 @@
   </div>
 
   <script>
-    // ========= الإعدادات الافتراضية =========
     const NUMBER = "213557229201";
 
     const DEFAULT_PRODUCTS = [
@@ -318,7 +317,6 @@
       1200: "الأغواط،الجلفة،بسكرة،الوادي،ورقلة،غرداية،أولاد جلال،توقرت،المغير،المنيعة",
       1600: "أدرار،بشار،تمنراست،إليزي،تندوف،تيميمون،برج باجي مختار،بني عباس،عين صالح،عين قزام،جانت"
     };
-    // ===========================================
 
     const WILAYAS = [];
     Object.keys(DELIVERY).forEach(function (price) {
@@ -344,6 +342,59 @@
     var $ = function (id) { return document.getElementById(id); };
     var fmt = function (n) { return Number(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " دج"; };
 
+    function parsePrice(val) {
+      if (typeof val === "number") return isFinite(val) ? val : 0;
+      if (!val) return 0;
+      var digits = String(val).replace(/[^\d]/g, "");
+      return digits ? Number(digits) : 0;
+    }
+
+    function buildImageCandidates(rawImg) {
+      if (!rawImg || typeof rawImg !== "string") return [];
+      var clean = rawImg.trim().replace(/^\/+/, "");
+      if (!clean) return [];
+      if (/^https?:\/\//i.test(clean)) return [clean];
+
+      var list = [clean];
+      if (clean.indexOf("content/") !== 0) {
+        list.push("content/" + clean);
+      }
+      if (clean.indexOf("images/") === 0 && clean.indexOf("images/uploads/") !== 0) {
+        list.push(clean.replace(/^images\//, "images/uploads/"));
+        list.push("content/" + clean.replace(/^images\//, "images/uploads/"));
+      }
+      return Array.from(new Set(list));
+    }
+
+    function normalizeProducts(raw) {
+      var arr = [];
+      if (Array.isArray(raw)) {
+        arr = raw.slice();
+      } else if (raw && typeof raw === "object") {
+        if (Array.isArray(raw.products) && raw.products.length > 0) {
+          arr = raw.products.slice();
+        }
+        // إذا كان كائناً يمثل منتجاً واحداً بجانب مصفوفة products فارغة
+        if ((raw.title || raw.name || raw.price || raw.image || raw.img) && (!Array.isArray(raw.products) || raw.products.length === 0)) {
+          arr.unshift(raw);
+        }
+      }
+
+      return arr
+        .filter(function (item) {
+          return item && (item.title || item.name || item.image || item.img || item.price);
+        })
+        .map(function (item) {
+          return {
+            name: String(item.name || item.title || "منتج"),
+            sub: String(item.sub || item.description || ""),
+            price: parsePrice(item.price),
+            emoji: String(item.emoji || "🌹"),
+            img: String(item.img || item.image || "")
+          };
+        });
+    }
+
     function getSelectedCompany() {
       var idx = Number($("company").value);
       return SHIPPING_COMPANIES[idx] || SHIPPING_COMPANIES[0];
@@ -362,13 +413,22 @@
     function setPhoto(box, p) {
       box.style.backgroundImage = "";
       box.textContent = p.emoji || "🌹";
-      if (!p.img) return;
-      var img = new Image();
-      img.onload = function () {
-        box.style.backgroundImage = "url('" + p.img + "')";
-        box.textContent = "";
-      };
-      img.src = p.img;
+      var candidates = buildImageCandidates(p.img);
+      if (!candidates.length) return;
+
+      var idx = 0;
+      function tryNext() {
+        if (idx >= candidates.length) return;
+        var src = candidates[idx++];
+        var img = new Image();
+        img.onload = function () {
+          box.style.backgroundImage = "url('" + src + "')";
+          box.textContent = "";
+        };
+        img.onerror = tryNext;
+        img.src = src;
+      }
+      tryNext();
     }
 
     function renderProductsGrid() {
@@ -380,9 +440,9 @@
           '<div class="photo"></div>' +
           '<div class="info"><h3></h3><p class="sub"></p>' +
           '<div class="row"><span class="price"></span><a class="btn btn-small" href="#order-' + i + '">اطلب</a></div></div>';
-        d.querySelector("h3").textContent = p.name || "";
-        d.querySelector(".sub").textContent = p.sub || "";
-        d.querySelector(".price").textContent = fmt(p.price || 0);
+        d.querySelector("h3").textContent = p.name;
+        d.querySelector(".sub").textContent = p.sub;
+        d.querySelector(".price").textContent = fmt(p.price);
         setPhoto(d.querySelector(".photo"), p);
         $("products").appendChild(d);
       });
@@ -462,9 +522,9 @@
         $("deliveryType").value = "home";
         $("msg").textContent = "";
         var p = PRODUCTS[current];
-        $("oName").textContent = p.name || "";
-        $("oSub").textContent = p.sub || "";
-        $("oPrice").textContent = fmt(p.price || 0);
+        $("oName").textContent = p.name;
+        $("oSub").textContent = p.sub;
+        $("oPrice").textContent = fmt(p.price);
         setPhoto($("oPhoto"), p);
         update();
         $("home").classList.add("hidden");
@@ -476,23 +536,15 @@
       window.scrollTo(0, 0);
     }
 
-    fetch("content/products.json", { cache: "no-store" })
+    fetch("content/products.json?v=" + Date.now(), { cache: "no-store" })
       .then(function (res) {
         if (!res.ok) throw new Error("no json");
         return res.json();
       })
       .then(function (data) {
-        var list = Array.isArray(data) ? data : (data && Array.isArray(data.products) ? data.products : null);
-        if (list && list.length > 0) {
-          PRODUCTS = list.map(function (item) {
-            return {
-              name: item.name || item.title || "",
-              sub: item.sub || item.description || "",
-              price: Number(item.price) || 0,
-              emoji: item.emoji || "🌹",
-              img: item.img || item.image || ""
-            };
-          });
+        var parsed = normalizeProducts(data);
+        if (parsed.length > 0) {
+          PRODUCTS = parsed;
         }
       })
       .catch(function () {})
