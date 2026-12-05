@@ -174,14 +174,14 @@
     }
   </style>
   <script>
-  if (window.location.hash && (
-    window.location.hash.includes('invite_token=') ||
-    window.location.hash.includes('recovery_token=') ||
-    window.location.hash.includes('confirmation_token=')
-  )) {
-    window.location.replace('/admin/' + window.location.hash);
-  }
-</script>
+    if (window.location.hash && (
+      window.location.hash.includes('invite_token=') ||
+      window.location.hash.includes('recovery_token=') ||
+      window.location.hash.includes('confirmation_token=')
+    )) {
+      window.location.replace('/admin/' + window.location.hash);
+    }
+  </script>
 </head>
 <body>
 
@@ -283,15 +283,17 @@
   </div>
 
   <script>
-    // ========= الإعدادات: بدّل هنا فقط =========
-    const NUMBER = "213557229201"; // رقم صاحب المحل: 213 ثم الرقم بدون الصفر
+    // ========= الإعدادات الافتراضية =========
+    const NUMBER = "213557229201";
 
-    const PRODUCTS = [
+    const DEFAULT_PRODUCTS = [
       { name: "باقة ورد أحمر", sub: "12 وردة مع تغليف", price: 2500, emoji: "🌹", img: "images/rose.jpg" },
       { name: "باقة وردي",     sub: "منوّعة للهدايا",   price: 2000, emoji: "🌸", img: "images/pink.jpg" },
       { name: "مزهرية مع ورد", sub: "جاهزة للطاولة",    price: 3500, emoji: "💐", img: "images/vase.jpg" },
       { name: "عباد الشمس",    sub: "6 أغصان طويلة",    price: 1800, emoji: "🌻", img: "images/sun.jpg" }
     ];
+
+    let PRODUCTS = DEFAULT_PRODUCTS.slice();
 
     const COLORS = [
       "حسب الصورة",
@@ -359,7 +361,8 @@
 
     function setPhoto(box, p) {
       box.style.backgroundImage = "";
-      box.textContent = p.emoji;
+      box.textContent = p.emoji || "🌹";
+      if (!p.img) return;
       var img = new Image();
       img.onload = function () {
         box.style.backgroundImage = "url('" + p.img + "')";
@@ -368,19 +371,22 @@
       img.src = p.img;
     }
 
-    PRODUCTS.forEach(function (p, i) {
-      var d = document.createElement("div");
-      d.className = "item";
-      d.innerHTML =
-        '<div class="photo"></div>' +
-        '<div class="info"><h3></h3><p class="sub"></p>' +
-        '<div class="row"><span class="price"></span><a class="btn btn-small" href="#order-' + i + '">اطلب</a></div></div>';
-      d.querySelector("h3").textContent = p.name;
-      d.querySelector(".sub").textContent = p.sub;
-      d.querySelector(".price").textContent = fmt(p.price);
-      setPhoto(d.querySelector(".photo"), p);
-      $("products").appendChild(d);
-    });
+    function renderProductsGrid() {
+      $("products").innerHTML = "";
+      PRODUCTS.forEach(function (p, i) {
+        var d = document.createElement("div");
+        d.className = "item";
+        d.innerHTML =
+          '<div class="photo"></div>' +
+          '<div class="info"><h3></h3><p class="sub"></p>' +
+          '<div class="row"><span class="price"></span><a class="btn btn-small" href="#order-' + i + '">اطلب</a></div></div>';
+        d.querySelector("h3").textContent = p.name || "";
+        d.querySelector(".sub").textContent = p.sub || "";
+        d.querySelector(".price").textContent = fmt(p.price || 0);
+        setPhoto(d.querySelector(".photo"), p);
+        $("products").appendChild(d);
+      });
+    }
 
     $("colorOpt").innerHTML = "";
     COLORS.forEach(function (col) {
@@ -415,11 +421,11 @@
     });
 
     function update() {
-      var p = PRODUCTS[current];
+      var p = PRODUCTS[current] || DEFAULT_PRODUCTS[0];
       var w = $("wilaya").value !== "" ? WILAYAS[$("wilaya").value] : null;
       var comp = getSelectedCompany();
       var chosenColor = $("colorOpt").value || COLORS[0];
-      var productsCost = p.price * qty;
+      var productsCost = (Number(p.price) || 0) * qty;
       var deliveryCost = getDeliveryPrice(w);
 
       $("qty").textContent = qty;
@@ -456,9 +462,9 @@
         $("deliveryType").value = "home";
         $("msg").textContent = "";
         var p = PRODUCTS[current];
-        $("oName").textContent = p.name;
-        $("oSub").textContent = p.sub;
-        $("oPrice").textContent = fmt(p.price);
+        $("oName").textContent = p.name || "";
+        $("oSub").textContent = p.sub || "";
+        $("oPrice").textContent = fmt(p.price || 0);
         setPhoto($("oPhoto"), p);
         update();
         $("home").classList.add("hidden");
@@ -470,8 +476,32 @@
       window.scrollTo(0, 0);
     }
 
+    fetch("content/products.json", { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("no json");
+        return res.json();
+      })
+      .then(function (data) {
+        var list = Array.isArray(data) ? data : (data && Array.isArray(data.products) ? data.products : null);
+        if (list && list.length > 0) {
+          PRODUCTS = list.map(function (item) {
+            return {
+              name: item.name || item.title || "",
+              sub: item.sub || item.description || "",
+              price: Number(item.price) || 0,
+              emoji: item.emoji || "🌹",
+              img: item.img || item.image || ""
+            };
+          });
+        }
+      })
+      .catch(function () {})
+      .finally(function () {
+        renderProductsGrid();
+        route();
+      });
+
     window.addEventListener("hashchange", route);
-    route();
 
     $("confirm").onclick = function () {
       var name = $("cName").value.trim();
@@ -490,9 +520,9 @@
         return;
       }
 
-      var p = PRODUCTS[current];
+      var p = PRODUCTS[current] || DEFAULT_PRODUCTS[0];
       var deliveryCost = getDeliveryPrice(w);
-      var total = p.price * qty + deliveryCost;
+      var total = (Number(p.price) || 0) * qty + deliveryCost;
       var deliveryLabel = $("deliveryType").value === "desk" ? "للمكتب (Stop Desk)" : "للمنزل";
 
       var text =
